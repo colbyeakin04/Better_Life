@@ -11,12 +11,15 @@ if (!supabaseUrl || !supabasePublishableKey) {
     throw new Error('Missing Supabase environment variables');
 }
 
+const storage = 
+  typeof localStorage !== 'undefined' ? localStorage : undefined;
+
 export const supabase = createClient(
     supabaseUrl,
     supabasePublishableKey,
     {
       auth: {
-        storage: localStorage,
+        storage,
         autoRefreshToken: true,
         persistSession: true,
         detectSessionInUrl: false,
