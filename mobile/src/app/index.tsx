@@ -15,6 +15,8 @@ import { supabase } from '@/lib/supabase';
 import {
   createJournalEntry,
   listJournalEntries,
+  updateJournalEntry,
+  deleteJournalEntry,
 } from '@/lib/journalEntries';
 import type { JournalEntry } from '@/lib/journalEntries';
 
@@ -37,6 +39,9 @@ export default function HomeScreen() {
   const [journalBody, setJournalBody] = useState('');
   const [savingEntry, setSavingEntry] = useState(false);
   const [journalError, setJournalError] = useState('');
+  const [editingEntryId, setEditingEntryId] = useState<string | null>(null);
+  const [confirmDeleteId, setConfirmDeleteId] = useState<string | null>(null);
+  const [deletingEntryId, setDeletingEntryId] = useState<string | null>(null);
 
   useEffect(() => {
     let mounted = true;
@@ -136,31 +141,77 @@ export default function HomeScreen() {
     }
   }
 
-  async function handleCreateEntry() {
+  function cancelEdit() {
+    setEditingEntryId(null);
+    setJournalTitle('');
+    setJournalBody('');
+    setJournalError('');
+  }
+
+  function startEdit(entry: JournalEntry) {
+    setEditingEntryId(entry.id);
+    setJournalTitle(entry.title);
+    setJournalBody(entry.body);
+    setJournalError('');
+  }
+
+  async function handleSaveEntry() {
     setJournalError('');
 
-    if (!journalTitle.trim() || !journalBody.trim()) {
-      setJournalError('Enter both a title and journal entry.');
+    if(!journalTitle.trim() || !journalBody.trim()) {
+      throw new Error('Enter both a title and journal entry.');
       return;
     }
 
     setSavingEntry(true);
 
     try {
-      const newEntry = await createJournalEntry({
-        title: journalTitle,
-        body: journalBody,
-      });
+      if (editingEntryId) {
+        const updatedEntry = await updateJournalEntry(editingEntryId, {
+          title: journalTitle,
+          body: journalBody,
+        });
 
-      setEntries((currentEntries) => [newEntry, ...currentEntries]);
-      setJournalTitle('');
-      setJournalBody('');
+        setEntries((current) =>
+          current.map((entry) =>
+            entry.id === updatedEntry.id ? updatedEntry : entry
+          )
+        );
+      } else {
+        const newEntry = await createJournalEntry({
+          title: journalTitle,
+          body: journalBody,
+        });
+
+        setEntries((current) => [newEntry, ...current]);
+      }
+
+      cancelEdit();
     } catch (error) {
       setJournalError(
         error instanceof Error ? error.message : 'Could not save the entry.'
       );
     } finally {
       setSavingEntry(false);
+    }
+  }
+
+  async function handleDeleteEntry(id: string) {
+    setJournalError('');
+    setDeletingEntryId(id);
+
+    try {
+      await deleteJournalEntry(id);
+      setEntries((current) => current.filter((entry) => entry.id !== id));
+      setConfirmDeleteId(null);
+
+      if (editingEntryId === id) cancelEdit();
+    } catch (error) {
+      setJournalError(
+        error instanceof Error ? error.message : 'Could not delete the entry.'
+      );
+    } finally {
+      setDeletingEntryId(null);
     }
   }
 
@@ -296,15 +347,29 @@ export default function HomeScreen() {
             <Text style={styles.error}>{journalError}</Text>
           ) : null}
 
+          <Text style={styles.subheading}>
+              {editingEntryId ? 'Edit entry' : 'New entry'}
+          </Text>
+
           <Pressable
             style={styles.button}
-            onPress={handleCreateEntry}
+            onPress={handleSaveEntry}
             disabled={savingEntry || !journalTitle.trim() || !journalBody.trim()}
           >
             <Text style={styles.buttonText}>
-              {savingEntry ? 'Saving…' : 'Save entry'}
+              {savingEntry 
+                ? 'Saving…' 
+                : editingEntryId
+                  ? 'Save changes'
+                  : 'Save entry'}
             </Text>
           </Pressable>
+
+          {editingEntryId ? (
+            <Pressable onPress={cancelEdit}>
+              <Text style={styles.link}>Cancel edit</Text>
+            </Pressable>
+            ): null}
         </View>
 
         <View style={styles.listHeader}>
@@ -328,9 +393,42 @@ export default function HomeScreen() {
                 {new Date(entry.created_at).toLocaleString()}
               </Text>
               <Text style={styles.entryBody}>{entry.body}</Text>
+              
+              {confirmDeleteId === entry.id ? (
+                <View style={styles.confirmBox}>
+                  <Text>Delete this entry? This can't be undone.</Text>
+
+                  <View style={styles.entryActions}>
+                    <Pressable
+                      style={styles.dangerButton}
+                      onPress={() => handleDeleteEntry(entry.id)}
+                      disabled={deletingEntryId === entry.id}
+                    >
+                      <Text style={styles.buttonText}>
+                        {deletingEntryId === entry.id ? 'Deleting...' : 'Confirm delete'}
+                      </Text>
+                    </Pressable>
+
+                    <Pressable onPress={() => setConfirmDeleteId(null)}>
+                      <Text style={styles.link}>Cancel</Text>
+                    </Pressable>
+                  </View>
+                </View>
+              ) : (
+                <View style={styles.entryActions}>
+                  <Pressable onPress={() => startEdit(entry)}>
+                    <Text style={styles.link}>Edit</Text>
+                  </Pressable>
+
+                  <Pressable onPress={() => setConfirmDeleteId(entry.id)}>
+                    <Text style={styles.deleteLink}>Delete</Text>
+                  </Pressable>
+                </View>
+              )}
             </View>
           ))
         )}
+            
       </ScrollView>
     </SafeAreaView>
   );
@@ -433,5 +531,26 @@ const styles = StyleSheet.create({
   entryBody: {
     fontSize: 16,
     lineHeight: 23,
+  },
+  entryActions: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 18,
+  },
+  confirmBox: {
+    gap: 8,
+    paddingTop: 8,
+  },
+  dangerButton: {
+    alignItems: 'center',
+    backgroundColor: '#a33d36',
+    borderRadius: 8,
+    paddingHorizontal: 12,
+    paddingVertical: 8,
+  },
+  deleteLink: {
+    color: '#a33d36',
+    fontWeight: '600',
+    paddingVertical: 8,
   },
 });

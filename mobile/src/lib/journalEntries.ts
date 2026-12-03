@@ -57,3 +57,37 @@ export async function createJournalEntry(
 
     return data as JournalEntry;
 }
+
+export async function updateJournalEntry(
+    id: string,
+    input: NewJournalEntry
+): Promise<JournalEntry> {
+    const title = input.title.trim();
+    const body = input.body.trim();
+
+    if (!title || !body) {
+        throw new Error('Enter both a title and journal entry.');
+    }
+
+    const { data, error } = await supabase
+        .from('journal_entries')
+        .update({ title, body })
+        .eq('id', id)
+        .select('*')
+        .single();
+
+    if (error) throw error;
+
+    return data as JournalEntry;
+}
+
+export async function deleteJournalEntry(id: string): Promise<void> {
+    const { error } = await supabase
+        .from('journal_entries')
+        .delete()
+        .eq('id', id)
+        .select('id')
+        .single();
+
+    if (error) throw error;
+}
